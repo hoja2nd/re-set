@@ -1,4 +1,4 @@
-const CACHE_NAME = 'reset-clock-v7';
+const CACHE_NAME = 'reset-clock-v8';
 const CORE = ['./', './index.html', './src/app.js', './src/time.js', './src/styles.css', './manifest.webmanifest', './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png', './assets/fonts/InterDisplay-ExtraLight.woff2'];
 
 self.addEventListener('install', (event) => {

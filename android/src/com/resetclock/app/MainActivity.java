@@ -194,10 +194,6 @@ public final class MainActivity extends Activity {
             }
         }
 
-        @JavascriptInterface public boolean wasRestNotified(long end) {
-            return RestNotifications.wasNotified(MainActivity.this, end);
-        }
-
         @JavascriptInterface public String getNotificationDiagnostics() {
             return RestNotifications.diagnostics(MainActivity.this).toString();
         }
@@ -255,10 +251,11 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public void syncRest(final String json, final boolean userStarted) {
             if (json == null || json.length() > 2048) return;
+            boolean active = RestNotifications.sync(MainActivity.this, json, userStarted);
+            if (!active || !userStarted) return;
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    boolean active = RestNotifications.sync(MainActivity.this, json, userStarted);
-                    if (active && userStarted && Build.VERSION.SDK_INT >= 33
+                    if (Build.VERSION.SDK_INT >= 33
                             && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                             && !appearance.getBoolean("notification-requested", false)) {
                         appearance.edit().putBoolean("notification-requested", true).apply();

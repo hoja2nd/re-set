@@ -224,6 +224,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .set-target::before { top: 0; }
 .set-target::after { bottom: 0; }
 
+/* Extend the hit area beyond the rails without moving the readouts. */
+.control-hit-area {
+  position: absolute;
+  inset: -20px -26px;
+}
+
 .control-rail { flex: 1; height: 1px; background: var(--line); }
 .control-stack { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-width: 134px; }
 .has-sets .control-stack { transform: translateY(-1px); }

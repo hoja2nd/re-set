@@ -34,8 +34,8 @@ class Element {
   close() { this.open = false; }
 }
 
-function app(saved = {}, nativeMethods = {}) {
-  let now = new Date(2026, 9, 3, 12, 0).getTime();
+function app(saved = {}, nativeMethods = {}, startTime = new Date(2026, 9, 3, 12, 0).getTime()) {
+  let now = startTime;
   let sequence = 0;
   const timers = new Map();
   const elements = new Map();
@@ -60,13 +60,21 @@ function app(saved = {}, nativeMethods = {}) {
   })[selector] ?? [];
   let stored = JSON.stringify(saved);
   const native = [];
-  window.AndroidClock = { vibrate() {}, setThemeColor() {}, syncRest: (json, started) => native.push({ ...JSON.parse(json), started }), ...nativeMethods };
+  const vibrations = [];
+  const vibrate = (duration) => vibrations.push(duration);
+  if (nativeMethods !== null) {
+    window.AndroidClock = {
+      vibrate, setThemeColor() {},
+      syncRest: (json, started) => native.push({ ...JSON.parse(json), started }),
+      ...nativeMethods,
+    };
+  }
   class AppDate extends Date {
     constructor(...args) { super(...(args.length ? args : [now])); }
     static now() { return now; }
   }
   const context = vm.createContext({
-    ...clock, Date: AppDate, document, window, navigator: {},
+    ...clock, Date: AppDate, document, window, navigator: { vibrate },
     localStorage: { getItem: () => stored, setItem: (key, value) => { stored = value; } },
     setTimeout: (callback, delay) => { const id = ++sequence; timers.set(id, { callback, at: now + delay }); return id; },
     clearTimeout: (id) => timers.delete(id), requestAnimationFrame: (callback) => callback(),
@@ -87,8 +95,83 @@ function app(saved = {}, nativeMethods = {}) {
     window.emit(cancel ? 'pointercancel' : 'pointerup');
     if (!cancel) get('#set-target').click();
   };
-  return { get, root, native, advance, touch, focus: () => window.emit('focus'), state: () => JSON.parse(stored), themes, languages };
+  return {
+    get, root, native, vibrations, advance, touch, focus: () => window.emit('focus'),
+    state: () => JSON.parse(stored), themes, languages,
+    setHidden: (hidden) => { document.hidden = hidden; document.emit('visibilitychange'); },
+  };
 }
+
+test('only the browser vibrates on a visible match, once across clock and focus events', () => {
+  for (const native of [null, {}]) {
+    const ui = app({ preset: 1 }, native);
+    ui.touch(0);
+    ui.advance(60_040);
+    ui.focus();
+    assert.deepEqual(ui.vibrations, native ? [12] : [12, 24]);
+    assert.equal(ui.get('.current-readout').classList.contains('is-resonating'), true);
+    assert.equal(ui.get('#target-readout').classList.contains('is-resonating'), true);
+    ui.advance(1700);
+    ui.focus();
+    assert.equal(ui.get('.current-readout').classList.contains('is-resonating'), false);
+    assert.equal(ui.vibrations.filter((duration) => duration === 24).length, native ? 0 : 1);
+  }
+});
+
+test('returning from the background or reopening at the target never adds WebView vibration', () => {
+  const ui = app({ preset: 1 });
+  ui.touch(0);
+  const saved = ui.state();
+  ui.setHidden(true);
+  ui.advance(60_050);
+  ui.setHidden(false);
+  ui.focus();
+  assert.deepEqual(ui.vibrations, [12]);
+  assert.equal(ui.native.at(-1).active, false);
+  const reopened = app(saved, {}, saved.target.minuteStart + 50);
+  reopened.focus();
+  assert.deepEqual(reopened.vibrations, []);
+  assert.equal(reopened.native.some((payload) => payload.started), false);
+});
+
+test('finishing and holding suppress completion across the target minute and restore', () => {
+  for (const duration of [0, 700]) {
+    for (const native of [null, {}]) {
+      const ui = app({ preset: 1, setCount: 2 }, native);
+      ui.touch(0);
+      ui.touch(duration);
+      const stopped = ui.state();
+      assert.equal(stopped.restStopped, true);
+      const restored = app(stopped, native);
+      for (const screen of [ui, restored]) {
+        screen.vibrations.length = 0;
+        screen.advance(60_050);
+        screen.focus();
+        assert.deepEqual(screen.vibrations, []);
+        assert.equal(screen.get('.current-readout').classList.contains('is-resonating'), false);
+        assert.equal(screen.get('#target-readout').classList.contains('is-resonating'), false);
+        assert.equal(screen.get('#target-digit').textContent, String(stopped.target.digit));
+        assert.equal(screen.root.style.values['--current-color'], 'rgb(169, 203, 210)');
+        assert.equal(screen.state().target.signaled, true);
+        screen.touch(0);
+        assert.equal(screen.state().restStopped, false);
+        if (native) assert.equal(screen.native.at(-1).started, true);
+        screen.advance(60_050);
+        assert.equal(screen.get('.current-readout').classList.contains('is-resonating'), true);
+      }
+    }
+  }
+});
+
+test('finishing during the completion effect clears both readouts immediately', () => {
+  const ui = app({ preset: 1, setCount: 2 });
+  ui.touch(0);
+  ui.advance(60_050);
+  ui.touch(0);
+  assert.equal(ui.get('.current-readout').classList.contains('is-resonating'), false);
+  assert.equal(ui.get('#target-readout').classList.contains('is-resonating'), false);
+  assert.equal(ui.native.at(-1).stopped, true);
+});
 
 test('the final tap immediately drains a full cycle and persists zero', () => {
   const ui = app();

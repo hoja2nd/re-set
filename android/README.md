@@ -4,7 +4,7 @@
 
 - 앱 이름: RE:SET
 - 패키지: com.resetclock.app
-- 버전: 1.1.5 (versionCode 8)
+- 버전: 1.1.6 (versionCode 9)
 - 최소 운영체제: Android 8.0 (API 26)
 - 대상 SDK: Android 16 (API 36)
 - 권한: 진동, 알림, Live Update 승격 요청, 정확한 타이머 알람
@@ -19,7 +19,7 @@
 - 진행·완료 모두 0~9의 TARGET 리소스 아이콘 사용. 칩 권한이 있어도 실제 승격되지 않으면 일반 상태바 숫자 아이콘으로 표시. 아이콘 색은 시스템 설정을 따름
 - TARGET 한 자리와 테마 독립 포인트 색 전달. Mono 배경만 Light 미색 / Dark 쥐색. 칩 글자색과 배경색의 최종 표현은 시스템이 결정
 - Android 16 초기 버전의 colorized 조건과 이후 버전의 명시적 승격 요청 조건을 각각 처리
-- 완료 알림을 AlarmManager와 비공개 Receiver로 예약. 알림 카운트다운용 서비스나 백그라운드 폴링 없음
+- AlarmManager와 비공개 Receiver로 휴식 완료를 처리합니다. 앱이 보일 때는 짧게 한 번 진동하고, 홈 화면이나 잠금 화면에서는 ‘휴식 완료’ 알림 채널이 진동을 담당합니다. 진단 복사에서 정확한 알람 권한과 완료 채널의 중요도·진동 설정을 확인할 수 있습니다.
 - 알림 게시 후 및 앱 복귀 직전에 getActiveNotifications의 시스템 FLAG_PROMOTED_ONGOING을 기록. 권한·후보 적격 여부와 실제 승격 결과를 구분하고 최근 진행·완료 결과를 따로 보관
 - 앱 설정에서 실시간 알림/일반 알림 시스템 설정 열기 및 진단 복사. 진단은 사용자 기기에 저장하며 외부 전송 없음
 - Samsung 칩 텍스트는 TARGET 한 자리로 명시. 관찰된 One UI extras와 지원 메타데이터를 추가하지만 삼성의 허용 앱 제한을 우회하지 않음. 일반 상태바는 숫자 아이콘, 삼성 페블은 장식 원 아이콘과 TARGET 텍스트 요청
@@ -35,7 +35,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\android\build-apk.ps1
 
 이 PC에서는 SDK를 `%LOCALAPPDATA%\ResetClockBuild\sdk`에 준비했습니다. 다른 경로라면 `-SdkRoot`를 지정하세요. JDK 경로는 `javac` 명령에서 찾으며 `-JdkRoot`로 직접 지정할 수 있습니다.
 
-결과: `dist\RE-SET-1.1.5.apk`. 빌드 시 현재 HTML/CSS/JS와 아이콘·숫자 폰트를 다시 포함합니다. 서명·ZIP 정렬·패키지 정보를 검증하고 SHA-256 파일도 생성합니다. 기존 버전 위에 업데이트로 설치할 수 있습니다.
+결과: `dist\RE-SET-1.1.6.apk`. 빌드 시 현재 HTML/CSS/JS와 아이콘·숫자 폰트를 다시 포함합니다. 서명·ZIP 정렬·패키지 정보를 검증하고 SHA-256 파일도 생성합니다. 기존 버전 위에 업데이트로 설치할 수 있습니다.
 
 알림 숫자 PNG를 다시 만들려면 `android/generate-notification-icons.ps1`을 실행합니다. 24dp 크기의 흰색 알파 마스크를 4배 해상도에서 생성하며 배경은 투명합니다.
 

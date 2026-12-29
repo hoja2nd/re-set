@@ -2,6 +2,7 @@ package com.resetclock.app;
 
 import android.Manifest;
 import android.app.AlarmManager;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -12,11 +13,16 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.Icon;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 import android.service.notification.StatusBarNotification;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -35,11 +41,9 @@ final class RestNotifications {
         return context.getSharedPreferences("rest-notification", Context.MODE_PRIVATE);
     }
 
-    static boolean wasNotified(Context context, long end) {
-        return end > 0 && store(context).getLong("notified", 0) == end;
-    }
-
-    static boolean sync(Context context, String json, boolean userStarted) {
+    // WebView's bridge runs off the main thread. Serialize it with the receiver
+    // and lifecycle callbacks so only one path can consume an active rest.
+    static synchronized boolean sync(Context context, String json, boolean userStarted) {
         try {
             JSONObject data = new JSONObject(json);
             long end = data.getLong("end");
@@ -48,6 +52,7 @@ final class RestNotifications {
             String color = data.getString("color");
             int total = data.getInt("setCount");
             int done = data.getInt("setsCompleted");
+            boolean sets = data.getBoolean("setsEnabled");
             if (end < 0 || end > System.currentTimeMillis() + 10 * 60_000L
                     || digit < 0 || digit > 9 || total < 1 || total > 12 || done < 0 || done > total
                     || !color.matches("#[0-9a-fA-F]{6}")
@@ -55,39 +60,44 @@ final class RestNotifications {
             SharedPreferences prefs = store(context);
             long oldEnd = prefs.getLong("end", 0);
             boolean stopped = data.optBoolean("stopped", false);
-            boolean active = !stopped && data.getBoolean("active") && end > System.currentTimeMillis();
+            boolean due = end <= System.currentTimeMillis();
+            boolean active = !stopped && data.getBoolean("active") && !due;
             boolean wasActive = prefs.getBoolean("active", false);
-            if (active && userStarted) prefs.edit().remove("dismissed").apply();
-            if (!stopped && !active && wasActive && oldEnd == end && end <= System.currentTimeMillis()) {
-                // The WebView can tick just before the OS delivers the alarm.
-                // Deliver completion once, whichever arrives first.
-                receive(context, new Intent(ACTION_COMPLETE).putExtra("end", end));
+            boolean starting = active && (userStarted || !wasActive || oldEnd != end);
+            if (wasActive && !stopped && oldEnd == end && due) {
+                complete(context, end);
+            } else if (stopped || starting || oldEnd != end || (wasActive && !active)) {
+                cancel(context, oldEnd);
             }
-            prefs.edit().putLong("end", end).putBoolean("active", active)
+            SharedPreferences.Editor editor = prefs.edit().putLong("end", end).putBoolean("active", active)
                 .putInt("digit", digit).putString("language", language).putString("color", color)
                 .putInt("total", total).putInt("done", done)
-                .putBoolean("sets", data.getBoolean("setsEnabled")).apply();
-            if (active && (!wasActive || oldEnd != end)) schedule(context, end);
-            if (!active) {
-                alarms(context).cancel(alarmIntent(context, end));
-                if (stopped || foreground || end == 0 || end > System.currentTimeMillis()) {
-                    manager(context).cancel(NOTIFICATION_ID);
-                }
-            } else if (!foreground) {
-                showProgress(context);
+                .putBoolean("sets", sets);
+            if (starting) editor.remove("dismissed");
+            editor.apply();
+            if (starting) {
+                channels(context, language);
+                schedule(context, end);
             }
+            if (active && !foreground) showProgress(context);
             return active;
         } catch (JSONException | IllegalArgumentException exception) {
             return false;
         }
     }
 
-    static void setForeground(Context context, boolean visible) {
+    static synchronized void setForeground(Context context, boolean visible) {
         foreground = visible;
         if (visible) {
             // Read the system's decision before returning to the app removes the card.
             auditPosted(context);
             manager(context).cancel(NOTIFICATION_ID);
+            // Revoking exact alarm access can remove the system's reservation.
+            SharedPreferences prefs = store(context);
+            long end = prefs.getLong("end", 0);
+            if (prefs.getBoolean("active", false) && end > System.currentTimeMillis()) {
+                schedule(context, end);
+            }
         }
         else showProgress(context);
     }
@@ -101,18 +111,29 @@ final class RestNotifications {
     }
 
     private static PendingIntent alarmIntent(Context context, long end) {
-        Intent intent = new Intent(context, RestAlarmReceiver.class).setAction(ACTION_COMPLETE);
+        Intent intent = new Intent(context, RestAlarmReceiver.class).setAction(ACTION_COMPLETE)
+            .setData(Uri.parse("reset-clock://complete/" + end));
         intent.putExtra("end", end);
         return PendingIntent.getBroadcast(context, 1, intent,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    private static void cancel(Context context, long end) {
+        if (end > 0) alarms(context).cancel(alarmIntent(context, end));
+        manager(context).cancel(NOTIFICATION_ID);
+        Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        if (vibrator != null) vibrator.cancel();
+    }
+
+    private static boolean canScheduleExact(Context context) {
+        return Build.VERSION.SDK_INT < 31 || alarms(context).canScheduleExactAlarms();
+    }
+
     private static void schedule(Context context, long end) {
         AlarmManager alarms = alarms(context);
         PendingIntent pending = alarmIntent(context, end);
-        alarms.cancel(pending);
         try {
-            if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
+            if (canScheduleExact(context)) {
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end, pending);
             } else {
                 // Android 12 users may revoke Alarms & reminders access.
@@ -272,6 +293,10 @@ final class RestNotifications {
             result.put("device", Build.MANUFACTURER + " " + Build.MODEL);
             result.put("samsung", isSamsung());
             result.put("notificationsAllowed", allowed(context));
+            result.put("exactAlarmsAllowed", canScheduleExact(context));
+            NotificationChannel completion = manager(context).getNotificationChannel(COMPLETE_CHANNEL);
+            result.put("completeChannelImportance", completion == null ? JSONObject.NULL : completion.getImportance());
+            result.put("completeChannelVibration", completion == null ? JSONObject.NULL : completion.shouldVibrate());
             result.put("promotionSupported", Build.VERSION.SDK_INT >= 36);
             result.put("promotionAllowed", Build.VERSION.SDK_INT >= 36 && manager(context).canPostPromotedNotifications());
             NotificationChannel channel = manager(context).getNotificationChannel(PROGRESS_CHANNEL);
@@ -282,7 +307,7 @@ final class RestNotifications {
         return result;
     }
 
-    static void showProgress(Context context) {
+    private static void showProgress(Context context) {
         SharedPreferences prefs = store(context);
         long end = prefs.getLong("end", 0);
         if (foreground || !prefs.getBoolean("active", false) || end <= System.currentTimeMillis()
@@ -308,7 +333,7 @@ final class RestNotifications {
         post(context, notification.build(), request, end);
     }
 
-    static void receive(Context context, Intent intent) {
+    static synchronized void receive(Context context, Intent intent) {
         SharedPreferences prefs = store(context);
         long end = intent.getLongExtra("end", 0);
         if (end == 0 || end != prefs.getLong("end", 0)) return;
@@ -316,19 +341,46 @@ final class RestNotifications {
             prefs.edit().putLong("dismissed", end).apply();
             return;
         }
-        if (!ACTION_COMPLETE.equals(intent.getAction()) || !prefs.getBoolean("active", false)
-                || System.currentTimeMillis() < end) return;
+        if (ACTION_COMPLETE.equals(intent.getAction())) complete(context, end);
+    }
+
+    private static void complete(Context context, long end) {
+        SharedPreferences prefs = store(context);
+        if (!prefs.getBoolean("active", false) || System.currentTimeMillis() < end) return;
         prefs.edit().putBoolean("active", false).apply();
+        alarms(context).cancel(alarmIntent(context, end));
         manager(context).cancel(NOTIFICATION_ID);
-        if (foreground || prefs.getLong("dismissed", 0) == end || !allowed(context)) return;
+        if (!allowed(context)) return;
         String language = prefs.getString("language", "ko");
         channels(context, language);
+        NotificationChannel channel = manager(context).getNotificationChannel(COMPLETE_CHANNEL);
+        if (channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
+        PowerManager power = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        KeyguardManager keyguard = (KeyguardManager) context.getSystemService(Context.KEYGUARD_SERVICE);
+        if (foreground && power.isInteractive() && !keyguard.isKeyguardLocked()) {
+            vibrateInForeground(context, channel);
+            return;
+        }
+        if (prefs.getLong("dismissed", 0) == end) return;
+        // The notification channel owns background vibration, including DND.
         Notification notification = builder(context, prefs, COMPLETE_CHANNEL)
             .setContentTitle(text(language, "휴식 완료", "Rest complete", "休憩終了"))
             .setContentText("TARGET " + prefs.getInt("digit", 0))
             .setWhen(end).setAutoCancel(true).setTimeoutAfter(15 * 60_000L).build();
         post(context, notification, "completion-standard", end);
-        prefs.edit().putLong("notified", end).apply();
+    }
+
+    private static void vibrateInForeground(Context context, NotificationChannel channel) {
+        AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        if (!channel.shouldVibrate() || channel.getImportance() < NotificationManager.IMPORTANCE_DEFAULT
+                || audio.getRingerMode() == AudioManager.RINGER_MODE_SILENT
+                || manager(context).getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL) return;
+        Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        if (vibrator != null && vibrator.hasVibrator()) {
+            AudioAttributes attributes = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION).build();
+            vibrator.vibrate(VibrationEffect.createOneShot(24, VibrationEffect.DEFAULT_AMPLITUDE), attributes);
+        }
     }
 
     private static String text(String language, String ko, String en, String ja) {

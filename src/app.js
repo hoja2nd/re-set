@@ -120,8 +120,11 @@ function loadState() {
         ? rawTarget.startedAt : rawTarget.minuteStart - preset * 60_000,
     } : null;
     const setCount = Number.isInteger(saved.setCount) && saved.setCount >= 1 && saved.setCount <= 12 ? saved.setCount : 4;
-    const setsCompleted = Number.isInteger(saved.setsCompleted) ? Math.max(0, Math.min(setCount, saved.setsCompleted)) : 0;
-    return { preset, theme, accent, language, target, setCount, setsCompleted, setsEnabled: saved.setsEnabled !== false, restStopped: saved.restStopped === true };
+    // A restart during the long-press drain skips the remaining animation.
+    const restStopped = saved.restStopped === true;
+    const setsCompleted = !restStopped && Number.isInteger(saved.setsCompleted)
+      ? Math.max(0, Math.min(setCount, saved.setsCompleted)) : 0;
+    return { preset, theme, accent, language, target, setCount, setsCompleted, setsEnabled: saved.setsEnabled !== false, restStopped };
   } catch {
     return { preset: 4, theme: 'dark', accent: 'ice', language: 'ko', target: null, setCount: 4, setsCompleted: 0, setsEnabled: true, restStopped: false };
   }
@@ -158,13 +161,13 @@ function copy() {
   return translations[state.language];
 }
 
-function saveState() {
+function saveState(userStarted = false) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // The clock still works when storage is disabled.
   }
-  syncNativeRest();
+  syncNativeRest(userStarted);
 }
 
 function syncNativeRest(userStarted = false) {
@@ -264,19 +267,21 @@ function updateColorProgress(now = new Date()) {
   }
 }
 
-function emphasizeMatch(shouldVibrate = true) {
+function stopEmphasis() {
   clearTimeout(emphasisTimer);
   currentReadout.classList.remove('is-resonating');
   targetReadout.classList.remove('is-resonating');
+}
+
+function emphasizeMatch() {
+  stopEmphasis();
   void currentReadout.offsetWidth;
   currentReadout.classList.add('is-resonating');
   targetReadout.classList.add('is-resonating');
   announcement.textContent = copy().targetReached(state.target.digit);
-  if (shouldVibrate && !document.hidden) vibrate(24);
-  emphasisTimer = setTimeout(() => {
-    currentReadout.classList.remove('is-resonating');
-    targetReadout.classList.remove('is-resonating');
-  }, 1700);
+  // Android handles completion in the receiver, even when WebView is asleep.
+  if (!window.AndroidClock && !document.hidden) vibrate(24);
+  emphasisTimer = setTimeout(stopEmphasis, 1700);
 }
 
 function updateClock() {
@@ -285,19 +290,13 @@ function updateClock() {
   const nextDigit = String(minuteDigit(now));
   drawDigit(currentDigit, nextDigit);
 
-  if (isTargetMinute(now, state.target)) {
-    const notified = typeof window.AndroidClock?.wasRestNotified === 'function'
-      && window.AndroidClock.wasRestNotified(state.target.minuteStart);
+  if (state.target && !state.target.signaled && now.getTime() >= state.target.minuteStart) {
+    // Preserve the final color even for a stopped rest or a missed minute.
+    const shouldEmphasize = !state.restStopped && isTargetMinute(now, state.target);
     state.target.signaled = true;
     saveState();
     renderTarget();
-    emphasizeMatch(!notified);
-  } else if (state.target && !state.target.signaled && now.getTime() >= state.target.minuteStart) {
-    // A sleeping mobile browser can miss the target minute. Keep its completed
-    // color when it resumes, without vibrating after the moment has passed.
-    state.target.signaled = true;
-    saveState();
-    renderTarget();
+    if (shouldEmphasize) emphasizeMatch();
   }
   updateColorProgress(now);
 
@@ -394,6 +393,7 @@ function resetSets(suppressNextClick = true) {
   resettingSets = true;
   autoResettingSets = !suppressNextClick;
   state.restStopped = true;
+  stopEmphasis();
   // Keep the filled SVGs for the drain, but persist a fresh cycle immediately.
   if (autoResettingSets) {
     state.setsCompleted = 0;
@@ -545,9 +545,7 @@ setTargetButton.addEventListener('click', () => {
   if (suppressClick || resettingSets) { suppressClick = false; return; }
   const finalSet = isFinalSet();
   if (!finalSet) {
-    clearTimeout(emphasisTimer);
-    currentReadout.classList.remove('is-resonating');
-    targetReadout.classList.remove('is-resonating');
+    stopEmphasis();
     state.target = targetFromTime(new Date(), state.preset);
     state.restStopped = false;
     // Let the last marker finish filling before changing the label. The next
@@ -555,8 +553,6 @@ setTargetButton.addEventListener('click', () => {
     if (state.setsEnabled && state.setsCompleted === state.setCount - 2) {
       finishLabelAt = Date.now() + FINISH_LABEL_DELAY;
     }
-  } else {
-    state.restStopped = true;
   }
   if (state.setsEnabled) {
     const fillingIndex = state.setsCompleted < state.setCount ? state.setsCompleted : -1;
@@ -567,9 +563,8 @@ setTargetButton.addEventListener('click', () => {
     if (complete) resetSets(false);
   }
   renderTarget();
-  saveState();
   if (!finalSet) {
-    syncNativeRest(true);
+    saveState(true);
     vibrate(12);
   }
   setTargetButton.classList.remove('is-pressed');
