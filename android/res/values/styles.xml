@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowBackground">#1d2020</item>
+        <item name="android:statusBarColor">#1d2020</item>
+        <item name="android:navigationBarColor">#1d2020</item>
+        <item name="android:colorAccent">#a9cbd2</item>
+    </style>
+    <color name="launcher_background">#1d2020</color>
+</resources>

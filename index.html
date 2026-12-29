@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#1d2020" />
+    <meta name="description" content="현재와 목표 숫자로 휴식의 끝을 확인하는 운동용 시계" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+    <link rel="preload" href="./assets/fonts/InterDisplay-ExtraLight.woff2" as="font" type="font/woff2" crossorigin />
+    <title>RE:SET — 운동 휴식 시계</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+    <script type="module" src="./src/app.js"></script>
+  </head>
+  <body>
+    <main class="instrument" data-i18n-aria="clockLabel" aria-label="운동 휴식 시계">
+      <header class="instrument-header">
+        <button class="settings-trigger icon-button" id="open-settings" type="button" data-i18n-aria="openSettings" aria-label="설정 열기">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 13.2a7.8 7.8 0 0 0 0-2.4l1.7-1.3-1.6-2.8-2 .8a7.8 7.8 0 0 0-2.1-1.2L15.1 4H8.9l-.3 2.3a7.8 7.8 0 0 0-2.1 1.2l-2-.8-1.6 2.8 1.7 1.3a7.8 7.8 0 0 0 0 2.4l-1.7 1.3 1.6 2.8 2-.8a7.8 7.8 0 0 0 2.1 1.2l.3 2.3h6.2l.3-2.3a7.8 7.8 0 0 0 2.1-1.2l2 .8 1.6-2.8-1.7-1.3Z" />
+          </svg>
+        </button>
+      </header>
+
+      <div class="readout current-readout">
+        <div class="readout-inner">
+          <span class="readout-label">CURRENT</span>
+          <output class="digit current-digit" id="current-digit" data-i18n-aria="currentDigit" aria-label="현재 분의 일의 자리">–</output>
+        </div>
+      </div>
+
+      <button class="set-target" id="set-target" type="button" aria-label="현재 시각에서 4분 뒤의 목표 숫자 설정">
+        <span class="control-rail" aria-hidden="true"></span>
+        <span class="control-stack">
+          <span class="control-center" id="rest-control"><span class="control-plus">+</span><span id="preset-display">4</span><span class="control-unit">MIN</span></span>
+          <span class="control-center finish-control" id="finish-control" hidden>세트 끝내기</span>
+          <span class="set-dots" id="set-dots" aria-hidden="true"></span>
+        </span>
+        <span class="control-rail" aria-hidden="true"></span>
+      </button>
+
+      <div class="readout target-readout" id="target-readout">
+        <div class="readout-inner">
+          <output class="digit target-digit is-empty" id="target-digit" data-i18n-aria="targetDigit" aria-label="목표 분의 일의 자리" aria-live="polite">–</output>
+          <span class="readout-label">TARGET</span>
+        </div>
+      </div>
+
+      <div class="instrument-foot" aria-hidden="true"><span></span><span></span><span></span></div>
+      <p class="sr-only" id="announcement" role="status" aria-live="polite"></p>
+    </main>
+
+    <dialog class="settings-dialog" id="settings-dialog" aria-labelledby="settings-title">
+      <div class="settings-panel">
+        <header class="settings-header">
+          <div>
+            <h1 id="settings-title" data-i18n="settingsTitle">설정</h1>
+          </div>
+          <button class="icon-button close-settings" id="close-settings" type="button" data-i18n-aria="closeSettings" aria-label="설정 닫기">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19" /></svg>
+          </button>
+        </header>
+
+        <section class="settings-section" aria-labelledby="preset-title">
+          <div class="section-heading"><h2 id="preset-title" data-i18n="presetTitle">휴식 프리셋</h2></div>
+          <div class="preset-grid" id="preset-options" role="group" data-i18n-aria="presetGroup" aria-label="휴식 시간, 분"></div>
+          <div class="set-preferences">
+            <div class="preference-row">
+              <span id="sets-label" data-i18n="setsTitle">세트 표시</span>
+              <button class="toggle" id="sets-toggle" type="button" role="switch" aria-checked="true" aria-labelledby="sets-label"><span></span></button>
+            </div>
+            <div class="preference-row" id="set-count-row">
+              <label for="set-count" data-i18n="setCountTitle">세트 횟수</label>
+              <div class="set-stepper">
+                <button id="fewer-sets" type="button" data-i18n-aria="fewerSets" aria-label="세트 횟수 줄이기">−</button>
+                <input id="set-count" type="number" min="1" max="12" step="1" value="4" inputmode="numeric" />
+                <button id="more-sets" type="button" data-i18n-aria="moreSets" aria-label="세트 횟수 늘리기">+</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="settings-section" aria-labelledby="theme-title">
+          <div class="section-heading"><h2 id="theme-title" data-i18n="themeTitle">테마</h2></div>
+          <div class="theme-options" id="theme-options" role="group" data-i18n-aria="themeGroup" aria-label="화면 테마">
+            <button type="button" data-theme-option="dark">Dark</button>
+            <button type="button" data-theme-option="light">Light</button>
+          </div>
+        </section>
+
+        <section class="settings-section accent-section" aria-labelledby="accent-title">
+          <div class="section-heading"><h2 id="accent-title" data-i18n="accentTitle">포인트 컬러</h2></div>
+          <div class="accent-options" id="accent-options" role="group" data-i18n-aria="accentGroup" aria-label="포인트 컬러"></div>
+        </section>
+
+        <section class="settings-section" aria-labelledby="language-title">
+          <div class="section-heading"><h2 id="language-title" data-i18n="languageTitle">언어</h2></div>
+          <div class="language-options" id="language-options" role="group" data-i18n-aria="languageGroup" aria-label="언어">
+            <button type="button" data-language-option="ko">한국어</button>
+            <button type="button" data-language-option="en">English</button>
+            <button type="button" data-language-option="ja">日本語</button>
+          </div>
+        </section>
+
+        <section class="settings-section notification-section" id="notification-section" aria-labelledby="notification-title" hidden>
+          <div class="section-heading"><h2 id="notification-title" data-i18n="notificationTitle">상태바 알림</h2></div>
+          <p class="notification-status" id="notification-status" role="status"></p>
+          <p class="notification-help" data-i18n="notificationHelp">휴식을 시작하고 홈 화면으로 나갔다 돌아오면 최근 진행 알림 결과를 확인할 수 있습니다.</p>
+          <p class="notification-help samsung-chip-help" id="samsung-chip-help" data-i18n="samsungChipHelp" hidden>One UI에서 페블이 보이지 않으면 개발자 옵션의 ‘모든 앱의 실시간 알림’을 확인하세요. Android 승격 승인과 실제 페블 표시는 별개입니다.</p>
+          <div class="notification-actions">
+            <button type="button" id="open-live-settings" data-i18n="liveSettings">실시간 알림 설정</button>
+            <button type="button" id="open-live-display-settings" data-i18n="liveDisplaySettings" hidden>One UI 표시 설정</button>
+            <button type="button" id="open-notification-settings" data-i18n="notificationSettings">알림 설정</button>
+            <button type="button" id="copy-notification-diagnostics" data-i18n="copyDiagnostics">진단 복사</button>
+          </div>
+        </section>
+      </div>
+    </dialog>
+  </body>
+</html>
